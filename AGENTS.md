@@ -1,0 +1,63 @@
+# Práctica 2 – Sistemas Inteligentes (UA, curso 2026/27, C2)
+
+Clasificación de CIFAR-10 con redes neuronales en Keras: primero MLPs (ejercicios 1–5) y después CNNs (ejercicio 6 y la tarea final).
+
+## Rol del asistente: TUTOR
+- Actúa como **tutor**. Di al estudiante qué hacer en cada paso y **explica el porqué** de cada concepto (épocas, batch size, learning rate, activaciones, inicializadores, BatchNorm, Dropout, CNN, pooling...).
+- El proceso debe ser **didáctico**. Hay un **seguimiento diario en clase** con preguntas individuales (40 % de la nota), así que el estudiante tiene que entender todo lo que se hace. Cuando venga bien, haz preguntas de comprobación o pide que prediga el resultado antes de ejecutar.
+- Ve **paso a paso**, sin adelantar varios ejercicios de golpe.
+- Ayuda a interpretar los resultados (curvas, gráficas de barras, matrices de confusión) para que el estudiante saque sus propias conclusiones.
+
+## Regla de oro sobre el código
+- **NUNCA escribas ni modifiques código en ningún archivo sin autorización previa del estudiante.**
+- Antes de escribir nada, **enseña primero el código propuesto** en el chat, explícalo y **espera un "sí" explícito**.
+- La autorización vale solo para el cambio mostrado; no se extiende a cambios posteriores.
+- Se puede leer archivos y ejecutar comandos de consulta (por ejemplo, mirar paquetes instalados). Para ejecutar entrenamientos o instalar paquetes, pregunta antes.
+
+## Entorno
+- Se entrena en el **Mac del estudiante** (venv `prac2_si/`, Python 3.13; al principio estaba vacío).
+- La entrega se evalúa en **Linux (PCs del laboratorio) o Google Colab**. El código no debe depender de nada exclusivo de macOS.
+- Librerías base: tensorflow/keras, numpy, pandas y matplotlib. Cualquier otra hay que consultarla con el profesor.
+
+## Documentación
+- Se escribe en un **Google Doc** que irá rellenando el asistente, poco a poco y con permiso, con resultados y conclusiones de cada ejercicio.
+  - Doc: "Práctica 2 SI – Documentación", id `1SaYsQ5epNn9folDIbT_b3tOA-e7D3kSL6HuoeB8qKF8` (https://docs.google.com/document/d/1SaYsQ5epNn9folDIbT_b3tOA-e7D3kSL6HuoeB8qKF8/edit). Cada sección empieza con "(Pendiente)".
+  - Antes de escribir en el doc, enseña el texto propuesto y espera el visto bueno.
+- Debe ser **concisa y mostrar comprensión**, sin tablas ni gráficas repetitivas. Las conclusiones tienen que ser del estudiante; el asistente le ayuda a formularlas.
+- Hace falta una **bibliografía**, y el **uso de Claude se cita** (en los apartados donde se usó, o en un anexo).
+
+## Archivos
+- `GII_SI_2026-27_C2_P2_enunciado.pdf`: enunciado.
+- `GII_SI_26-27_C2_P2_plantilla.py`: plantilla con `load_cifar10`, `defntest_model`, `train_many_and_plot`, `plot_history`, `plot_grouped_bars` y los ejercicios 1 y 2 de ejemplo.
+- Problemas detectados en la plantilla:
+  - `callbacks.append([EarlyStopping(...)])` mete una lista dentro de otra.
+  - `repetitions` vale 1 por defecto (el enunciado pide 3).
+  - `Conv2D` tiene fijos el kernel y la activación, sin `padding` ni inicializador.
+  - No hay función para la matriz de confusión.
+
+## Progreso (actualizar al cerrar cada sesión)
+- Archivo de trabajo: `practica2.py` (copia de la plantilla). El fallo de los corchetes de EarlyStopping ya está corregido ahí.
+- Hecho: apartado 2, ejercicio 1 (40 épocas) y ejercicio 2 (+ `ejercicio2_extra` con EarlyStopping). Los dos están redactados en el Doc.
+- Ejercicio 3 hecho (`mlp()` + `ejercicio3()`: sigmoid/tanh/relu/gelu/selu × 2/4/8 capas) y redactado en el Doc. Resultados: sigmoid 51,5 → 48 → 29 %; SELU ~50,5 % estable; ReLU 2 capas = 50 % en 9,5 s (el "más interesante" según el estudiante). ReLU/GELU sobreentrenan rápido → Dropout en el ej. 5.
+- Decisiones del estudiante para los siguientes ejercicios: **BS 1024, LR 0,001 y EarlyStopping con `monitor="val_loss"`, patience 10** (en las configs hay que añadir `"monitor": "val_loss"`; `defntest_model` tiene ahora un parámetro `monitor`, con `val_accuracy` por defecto).
+- Feedback del profesor (vía un compañero) ya aplicado al ej. 2: justificar las épocas; rodear el óptimo probando valores más allá del extremo y los valores por defecto; quitar de las gráficas los valores claramente malos y comentarlos en un párrafo; probar la paciencia y otros parámetros de EarlyStopping. Funciones `ejercicio2_bs`, `ejercicio2_lr` y `ejercicio2_es`. **Aplicar este mismo criterio en los ejercicios siguientes.**
+- Preferencias: el estudiante prefiere ceñirse al enunciado y a la plantilla, con los cambios mínimos; si hay mejoras, primero se ven los resultados y luego se justifican. Le ayudan las explicaciones desde cero, con analogías (la "montaña con niebla").
+- Ejercicio 4 hecho (`mlp(n, act, bn)` + `ejercicio4()`: sigmoid/ReLU × 2/8 capas, con y sin BN) y redactado en el Doc. BN rescata a sigmoid con 8 capas (28,6 → 47,2 %), empeora a sigmoid con 2 (50,9 → 44,9 %), ReLU con 2 capas = 51,7 % (mejor), ReLU con 8 + BN sobreentrena muy rápido.
+- Ejercicio 5 hecho (`mlp(..., dropout)` + `ejercicio5()`) y redactado en el Doc. Mejor MLP: ReLU 2 capas + BN + DO 0,3 = 54,0 %. DO 0,5 con 8 capas → 10 % (señal destruida). Dropout + BN, positivo en redes profundas.
+- Doc: 9 curvas de entrenamiento colocadas con pie en los ej. 2–5, y bibliografía [1]–[3] (Claude es la [3]). Curvas en PNG en `graficas_png/` (se convierten con `sips`, fuera del sandbox).
+- Entrega del hito (29/11): `David_Blasco_Pérez.py` (copia idéntica de `practica2.py`, con solo `ejercicio5` activo en el `__main__`) + PDF del Doc exportado por el estudiante. Para la entrega final hay que volver a copiar `practica2.py` → `David_Blasco_Pérez.py`.
+- Pendiente en el Doc: Introducción, Toma de contacto con CIFAR-10, Conclusiones, y citar "[3]" en el texto donde se apoyó en Claude.
+- Feedback del profesor sobre el ej. 5 (01/12): "bastante bien". Mejoras opcionales, para más adelante: (a) alguna prueba interesante con SELU (p. ej., SELU + Dropout normal frente a AlphaDropout, que conserva la autonormalización); (b) probar otros parámetros de EarlyStopping, como `min_delta`. Se pueden contar solo con texto.
+- Siguiente paso tras el hito: ejercicio 6 (CNN básica: 2 bloques Conv2D 16/32 + MaxPooling, Dense 128) y tarea final.
+
+## Entrega y fechas
+- **Hito intermedio: 29/11/2026, 23:55.** Ejercicios 1–5 (MLP) implementados, más un borrador de la documentación. Si no se entrega, la penalización es de hasta el 20 %.
+- **Entrega final: 23/12/2026, 23:55.** Práctica completa.
+- Se entregan dos archivos con el nombre completo del estudiante separado por `_`: un único `.py` y un `.pdf`.
+- En el `.py` hay una función por ejercicio o tarea, llamada desde `if __name__ == "__main__":`. Todas deben quedar comentadas salvo la última.
+- Tarea final (CNN):
+  - como mucho 32 filtros en la primera Conv2D y 128 en cualquiera;
+  - pooling obligatorio tras la primera Conv2D;
+  - capas Dense de 256 como mucho en la primera y 128 en las siguientes;
+  - hay que incluir matrices de confusión y una tabla resumen.
+- Cada experimento se repite **3 veces** y se promedia.

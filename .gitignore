@@ -1,0 +1,8 @@
+# Entorno virtual (se crea de nuevo en cada máquina)
+prac2_si/
+.venv/
+
+# Sistema y herramientas
+.DS_Store
+__pycache__/
+.claude/
