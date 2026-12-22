@@ -49,6 +49,11 @@ Clasificación de CIFAR-10 con redes neuronales en Keras: primero MLPs (ejercici
 - Pendiente en el Doc: Introducción, Toma de contacto con CIFAR-10, Conclusiones, y citar "[3]" en el texto donde se apoyó en Claude.
 - Feedback del profesor sobre el ej. 5 (01/12): "bastante bien". Mejoras opcionales, para más adelante: (a) alguna prueba interesante con SELU (p. ej., SELU + Dropout normal frente a AlphaDropout, que conserva la autonormalización); (b) probar otros parámetros de EarlyStopping, como `min_delta`. Se pueden contar solo con texto.
 - Siguiente paso tras el hito: ejercicio 6 (CNN básica: 2 bloques Conv2D 16/32 + MaxPooling, Dense 128) y tarea final.
+- Repositorio (22/12): https://github.com/Davbla25/Pr-ctica-SI (público, por decisión del estudiante). El venv no se sube: se crea de nuevo en cada máquina. Sincronizar con `git pull` / `git push`.
+- **Cambio de máquina (22/12):** la parte CNN se entrena en la **torre del estudiante (Windows + RTX)**. TensorFlow ≥ 2.11 no usa la GPU en Windows nativo, así que el plan es **WSL2 (Ubuntu) + `pip install tensorflow[and-cuda]`**, clonando el repo dentro de Ubuntu (`~`, no `/mnt/c`). Comprobar con `tf.config.list_physical_devices('GPU')`. Si WSL2 da problemas más de ~30–40 min, pasar a **Google Colab (T4)**. En el Doc hay que indicar que la parte CNN se entrenó con GPU (los tiempos no son comparables con los MLP).
+- `David_Blasco_Pérez.py` ya no está en la carpeta: se vuelve a crear copiando `practica2.py` para la entrega final.
+- **Prioridades para la entrega del 23/12:** (1) ej. 6; (2) tarea final con pocas configs bien elegidas, matrices de confusión y tabla resumen; (3) Doc: ej. 6, tarea final, Introducción, Toma de contacto, Conclusiones y la cita [3]; (4) `David_Blasco_Pérez.py`; (5) opcional: SELU/AlphaDropout y `min_delta`.
+- Conceptos ya repasados de nuevo con el estudiante (22/12): BS, activaciones, BN y Dropout.
 
 ## Entrega y fechas
 - **Hito intermedio: 29/11/2026, 23:55.** Ejercicios 1–5 (MLP) implementados, más un borrador de la documentación. Si no se entrega, la penalización es de hasta el 20 %.
