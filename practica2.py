@@ -865,6 +865,64 @@ def tarea_final_combinaciones(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 4: combinaciones con regularización",
                         save_file_name="comp_CNN_final_combinaciones.pdf", csv_file_name=RESULTADOS_CNN)
+    # Resultados: DA + DO 0.3 75.3 % (con DA, DO 0.3 regulariza de más; DO 0.2 daba 76.3 %),
+    # profunda DA + DO 0.2 77.4 % (76.7-77.8) -> mejor modelo: ahora la capacidad extra sí se aprovecha.
+    # Profunda + BN 67.6 % (62.5-72.6): la validación con BN sigue siendo ruidosa con BS 1024 (pocas
+    # actualizaciones por época) y ES para entre las épocas 29 y 56. BN se descarta con esta configuración.
+
+
+def tarea_final_activacion(x_train, y_train, x_test, y_test):
+    '''Paso 5: activación, probada al final sobre el mejor modelo (red profunda + DA + DO 0.2), porque su
+       efecto depende de la arquitectura y de la regularización. Candidatas: GELU y Swish, versiones suaves
+       de ReLU que usan las CNN modernas (EfficientNet, ConvNeXt) y que no "apagan" del todo los valores
+       negativos. ReLU no se repite: ya está medida en el paso 4. SELU se descarta: su autonormalización
+       se rompe con Dropout normal (necesita AlphaDropout) y con BN. Sigmoid y tanh se descartan por el
+       desvanecimiento del gradiente que ya se vio en el ej. 3.'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    profunda = [[32], [64, 64], [128, 128]]
+    configs = [
+        config_cnn(cnn(profunda, activacion=act, dropout=0.2, augmentation=0.1), act.upper(),
+                   f"CNN_final_3b_x2_DA_DO0.2_{act}.pdf", patience=10)
+        for act in ["gelu", "swish"]
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 5: activación (red profunda + DA + DO 0.2)",
+                        save_file_name="comp_CNN_final_activacion.pdf", csv_file_name=RESULTADOS_CNN)
+
+
+    # Resultados: GELU 75.6 % (148 s), Swish 74.0 % (116 s), frente a ReLU 77.4 % (116 s, paso 4).
+    # Las dos paran antes (~78 épocas frente a ~103) con peor val_loss: en esta red pequeña y regularizada
+    # su suavidad no aporta, y GELU además es más lenta. Se mantiene ReLU.
+
+
+# Mejor configuración encontrada (pasos 1-5)
+ACTIVACION_FINAL = "relu"
+MEJOR_CNN = cnn([[32], [64, 64], [128, 128]], activacion=ACTIVACION_FINAL, dropout=0.2, augmentation=0.1)
+
+
+def tarea_final(x_train, y_train, x_test, y_test):
+    '''Modelo final: la mejor configuración y la CNN básica del ej. 6 (como referencia) se entrenan con
+       todas las imágenes de entrenamiento. Se comparan con matrices de confusión, para ver qué clases
+       mejora el modelo final, y se muestra la tabla resumen con todos los experimentos de la tarea final.'''
+    basica = config_cnn(CNN_BASICA, "CNN básica", "CNN_final_100_basica.pdf")
+    basica["model_file_name"] = "cnn_basica.keras"
+    mejor = config_cnn(MEJOR_CNN, "CNN final", "CNN_final_100_mejor.pdf", patience=10)
+    mejor["model_file_name"] = "cnn_final.keras"
+    train_many_and_plot(x_train, y_train, x_test, y_test, [basica, mejor], repetitions=3,
+                        title="Modelo final frente a CNN básica (100 % de train)",
+                        save_file_name="comp_CNN_final_100.pdf", csv_file_name=RESULTADOS_CNN)
+
+    # Matrices de confusión (del último de los 3 modelos entrenados de cada configuración)
+    matrices = [matriz_confusion(keras.models.load_model(f), x_test, y_test)
+                for f in ["cnn_basica.keras", "cnn_final.keras"]]
+    plot_matrices_confusion(matrices, ["CNN básica", "CNN final"], save_file_name="matrices_confusion_CNN.pdf",
+                            show=False)
+    print("Acierto por clase (básica / final):")
+    for clase, a, b in zip(CLASES_CIFAR10, np.diag(matrices[0]), np.diag(matrices[1])):
+        print(f"  {clase:8s} {a * 100:5.1f} % / {b * 100:5.1f} %")
+
+    # Tabla resumen de todos los experimentos de la tarea final
+    print(pd.read_csv(RESULTADOS_CNN).to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
 
 if __name__ == "__main__":
@@ -888,5 +946,7 @@ if __name__ == "__main__":
     #tarea_final_bn(x_train, y_train, x_test, y_test)           # Tarea final, paso 2: BatchNormalization
     #tarea_final_bn_p10(x_train, y_train, x_test, y_test)       # Tarea final, paso 2: BN con paciencia 10
     #tarea_final_regularizacion(x_train, y_train, x_test, y_test) # Tarea final, paso 3: Dropout y augmentation
-    tarea_final_combinaciones(x_train, y_train, x_test, y_test)   # Tarea final, paso 4: BN y red profunda con regul.
+    #tarea_final_combinaciones(x_train, y_train, x_test, y_test)  # Tarea final, paso 4: BN y red profunda con regul.
+    #tarea_final_activacion(x_train, y_train, x_test, y_test)     # Tarea final, paso 5: activación
+    tarea_final(x_train, y_train, x_test, y_test)                 # Tarea final: modelo final, matrices y tabla
 
