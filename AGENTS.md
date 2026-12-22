@@ -64,6 +64,13 @@ Clasificación de CIFAR-10 con redes neuronales en Keras: primero MLPs (ejercici
 - **Prioridades para la entrega del 23/12:** (1) ej. 6; (2) tarea final con pocas configs bien elegidas, matrices de confusión y tabla resumen; (3) Doc: ej. 6, tarea final, Introducción, Toma de contacto, Conclusiones y la cita [3]; (4) `David_Blasco_Pérez.py`; (5) opcional: SELU/AlphaDropout y `min_delta`.
 - Conceptos ya repasados de nuevo con el estudiante (22/12): BS, activaciones, BN y Dropout.
 
+## Progreso CNN (22/12)
+- Ej. 6 hecho y redactado: paso A (BS 32, 30 épocas sin ES, 57,5 %, val_loss mínima en épocas 6–9 → paciencia 5) y paso B (BS 1024 62,6 % frente a BS 32 60,9 %).
+- Tarea final hecha y redactada con tabla (`tarea_final_*` en `practica2.py`, resultados en `resultados_cnn.csv`): arquitectura 32-64-128 → regularización DA + DO 0,2 → red profunda 32-64x2-128x2. Descartados: BN (medias móviles con BS 1024), GAP, DO 0,3 con DA, GELU y Swish. **Modelo final: 83,5 % con el 100 % de train** (básica: 66,5 %). Matrices de confusión: la principal confusión es gato–perro.
+- Doc: Introducción, Toma de contacto, Conclusiones y bibliografía [1]–[5] escritas. Ej. 1–5 revisados con las notas del profesor (quitadas 4 gráficas y recortados los párrafos).
+- Pendiente: pegar 4 imágenes en el Doc (huecos «[Insertar figura: …]»: CNN_basica_EP30, comp_CNN_basica_BS, comp_CNN_final_regularizacion, matrices_confusion_CNN); hacer el push (en WSL no hay credenciales válidas de GitHub y la de Windows está caducada: el estudiante tiene que iniciar sesión desde el PC); exportar el PDF.
+- `David_Blasco_Pérez.py` = copia de `practica2.py` con solo `tarea_final` activa.
+
 ## Entrega y fechas
 - **Hito intermedio: 29/11/2026, 23:55.** Ejercicios 1–5 (MLP) implementados, más un borrador de la documentación. Si no se entrega, la penalización es de hasta el 20 %.
 - **Entrega final: 23/12/2026, 23:55.** Práctica completa.
