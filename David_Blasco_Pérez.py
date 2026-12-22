@@ -150,16 +150,9 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
     assert(repetitions >= 1)
     
     activaciones = ["sigmoid", "tanh", "relu", "leaky_relu", "gelu", "selu", "mish", "swish", ]
-    histories = []
-    total_time = 0.0
-    total_score = 0.0
-    min_time = 9999.9
-    min_score = 9999.9
-    max_time = 0.0
-    max_score = 0.0
-    
-    first = True
-    for _ in range(repetitions):
+    histories, scores, times = [], [], []
+
+    for repeticion in range(repetitions):
         # Iniciar un modelo secuencial, siempre con una capa de entrada y otra de reescalado
         model = keras.models.Sequential()
         model.add(Input(x_train[0].shape))
@@ -197,12 +190,11 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
         model.compile(loss="categorical_crossentropy", metrics=["accuracy"],
                       optimizer=Adam(learning_rate=learning_rate))
 
-        if first:
+        if repeticion == 0:
             model.summary()
-            first = False
 
         callbacks = []
-        if patience>0:
+        if patience > 0:
             callbacks.append(EarlyStopping(monitor=monitor, patience=patience, restore_best_weights=True))
 
         start = time.time()
@@ -215,19 +207,8 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
 
         # Acumular histories para promediar antes de plotear
         histories.append(np.asarray(list(history.history.values())))
-        
-        if min_time > fit_time:
-            min_time = fit_time
-        if max_time < fit_time:
-            max_time = fit_time
-
-        if min_score > test_score[1]:
-            min_score = test_score[1]
-        if max_score < test_score[1]:
-            max_score = test_score[1]
-        
-        total_time = total_time + fit_time
-        total_score = total_score + test_score[1]
+        scores.append(test_score[1])
+        times.append(fit_time)
 
     # Obtener la longitud máxima de las historias
     max_epocas = max(arr.shape[1] for arr in histories)
@@ -241,8 +222,8 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
     if model_file_name:
         model.save(model_file_name)
     
-    return (min_score, total_score/repetitions, max_score), (min_time, total_time/repetitions, max_time)
-    
+    return (min(scores), np.mean(scores), max(scores)), (min(times), np.mean(times), max(times))
+
 
 def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1, title="Results", save_file_name=None,
                         csv_file_name=None):
@@ -261,25 +242,12 @@ def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1
             "fig_file_name": "fichero.pdf", # nombre del archivo donde guardar la gráfica de evolución del entrenamiento 
         }
     '''
-    results = []
-    avgs_acc = []
-    mins_acc = []
-    maxs_acc = []
-    avgs_t = []
-    mins_t = []
-    maxs_t = []
-    xlabels = []
+    accs_all, times_all = [], []   # (mín, media, máx) de cada configuración
 
-    for cfg in configs: 
+    for cfg in configs:
         accs, times = defntest_model(x_train, y_train, x_test, y_test, **cfg, repetitions=repetitions)
-        mins_acc.append(accs[0])
-        avgs_acc.append(accs[1])
-        maxs_acc.append(accs[2])
-        mins_t.append(times[0])
-        avgs_t.append(times[1])
-        maxs_t.append(times[2])
-        results.append((accs[1], times[1]))
-        xlabels.append(cfg["label"])
+        accs_all.append(accs)
+        times_all.append(times)
         if csv_file_name:
             # Guardar cada resultado en un CSV para construir después la tabla resumen
             fila = pd.DataFrame([{"experimento": title, "config": cfg["label"],
@@ -287,12 +255,26 @@ def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1
                                   "tiempo_medio": times[1]}])
             fila.to_csv(csv_file_name, mode="a", index=False, header=not os.path.exists(csv_file_name))
 
+    accs_all, times_all = np.array(accs_all), np.array(times_all)
+    results = list(zip(accs_all[:, 1], times_all[:, 1]))
     errors = {
-        'accuracy': [ np.array(avgs_acc) - np.array(mins_acc), np.array(maxs_acc) - np.array(avgs_acc) ],
-        'time': [ np.array(avgs_t) - np.array(mins_t), np.array(maxs_t) - np.array(avgs_t) ]
+        'accuracy': [accs_all[:, 1] - accs_all[:, 0], accs_all[:, 2] - accs_all[:, 1]],
+        'time': [times_all[:, 1] - times_all[:, 0], times_all[:, 2] - times_all[:, 1]]
     }
+    xlabels = [cfg["label"] for cfg in configs]
 
     plot_grouped_bars(results, errors, xlabels, title, show=True, save_file_name=save_file_name)
+
+
+def config(capas, label, fichero, batch_size=1024, learning_rate=0.001, epochs=200, patience=10,
+           monitor="val_accuracy", kernel_initializer="glorot_uniform", scaling=[0, 1]):
+    '''Configuración de entrenamiento en el formato de train_many_and_plot. Los valores por defecto son
+       los elegidos en el ejercicio 2: BS 1024, LR 0.001 y EarlyStopping con paciencia 10
+       (con un tope alto de épocas, ya que quien decide cuándo parar es EarlyStopping).'''
+    return {"layers": capas, "scaling": scaling, "kernel_initializer": kernel_initializer,
+            "batch_size": batch_size, "learning_rate": learning_rate, "epochs": epochs,
+            "patience": patience, "monitor": monitor, "show_fig": False,
+            "label": label, "fig_file_name": fichero}
 
 
 #
@@ -339,99 +321,30 @@ def ejercicio1(x_train, y_train, x_test, y_test):
                    fig_file_name="128+64_Sigm_EP100.pdf")
 
 
+# MLP de 2 capas ocultas de 128 neuronas con sigmoid: el modelo de referencia del ejercicio 2
+MLP_2X128_SIGMOID = [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )]
+
+
 def ejercicio2(x_train, y_train, x_test, y_test):
-
-    configs = [
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 16,
-            "learning_rate": 0.001,
-            "label": "BS 16",
-            "fig_file_name": "2x128_Sigm_BS16.pdf",
-        },
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 128,
-            "learning_rate": 0.001,
-            "label": "BS 128",
-            "fig_file_name": "2x128_Sigm_BS128.pdf",
-        },
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 1024,
-            "learning_rate": 0.001,
-            "label": "BS 1024",
-            "fig_file_name": "2x128_Sigm_BS1024.pdf",
-        },
-    ]
+    '''Ejercicio 2 (exploración inicial): valores de BS y de LR muy separados, con 50 épocas y sin EarlyStopping.'''
+    configs = [config(MLP_2X128_SIGMOID, f"BS {bs}", f"2x128_Sigm_BS{bs}.pdf", batch_size=bs, epochs=50, patience=0)
+               for bs in [16, 128, 1024]]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3, title="2x128 Sigmoid, variando BS",
-                              save_file_name="comp_2x128_Sigm_BS.pdf")
+                        save_file_name="comp_2x128_Sigm_BS.pdf")
 
-    configs = [
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 256,
-            "learning_rate": 0.05,
-            "label": "LR 0.05",
-            "fig_file_name": "2x128_Sigm_LR05.pdf",
-        },
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 256,
-            "learning_rate": 0.001,
-            "label": "LR 0.001",
-            "fig_file_name": "2x128_Sigm_LR001.pdf",
-        },
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 256,
-            "learning_rate": 0.00002,
-            "label": "LR 0.00002",
-            "fig_file_name": "2x128_Sigm_LR00002.pdf",
-        },
-    ]
+    configs = [config(MLP_2X128_SIGMOID, f"LR {lr}", f"2x128_Sigm_LR{lr.replace('0.', '')}.pdf",
+                      batch_size=256, learning_rate=float(lr), epochs=50, patience=0)
+               for lr in ["0.05", "0.001", "0.00002"]]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3, title="2x128 Sigmoid, variando LR",
-                              save_file_name="comp_2x128_Sigm_LR.pdf")
+                        save_file_name="comp_2x128_Sigm_LR.pdf")
 
 
 def ejercicio2_extra(x_train, y_train, x_test, y_test):
     '''Ejercicio 2 (extra): BS 1024 y LR 0.00002 seguían mejorando en la época 50.
        Se repiten con EarlyStopping (máx. 200 épocas, patience 10) para ver hasta dónde llegan.'''
     configs = [
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 1024,
-            "learning_rate": 0.001,
-            "epochs": 200,
-            "patience": 10,
-            "label": "BS 1024 (ES)",
-            "fig_file_name": "2x128_Sigm_BS1024_ES.pdf",
-        },
-        {
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 256,
-            "learning_rate": 0.00002,
-            "epochs": 200,
-            "patience": 10,
-            "label": "LR 0.00002 (ES)",
-            "fig_file_name": "2x128_Sigm_LR00002_ES.pdf",
-        },
+        config(MLP_2X128_SIGMOID, "BS 1024 (ES)", "2x128_Sigm_BS1024_ES.pdf"),
+        config(MLP_2X128_SIGMOID, "LR 0.00002 (ES)", "2x128_Sigm_LR00002_ES.pdf", batch_size=256, learning_rate=0.00002),
     ]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                         title="BS 1024 y LR 0.00002 con EarlyStopping",
@@ -442,20 +355,8 @@ def ejercicio2_bs(x_train, y_train, x_test, y_test):
     '''Ejercicio 2 (ajuste del batch size): BS 1024 era el mejor, pero también el mayor
        que se había probado. Se rodea con valores mayores (2048, 4096) y se añade el valor
        por defecto de Keras (32) como referencia. BS 16 se descarta (claramente peor).'''
-    configs = []
-    for bs in [32, 256, 1024, 2048, 4096]:
-        configs.append({
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": bs,
-            "learning_rate": 0.001,
-            "epochs": 200,
-            "patience": 10,
-            "show_fig": False,
-            "label": "BS " + str(bs),
-            "fig_file_name": "2x128_Sigm_BS" + str(bs) + "_ES.pdf",
-        })
+    configs = [config(MLP_2X128_SIGMOID, f"BS {bs}", f"2x128_Sigm_BS{bs}_ES.pdf", batch_size=bs)
+               for bs in [32, 256, 1024, 2048, 4096]]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                         title="2x128 Sigmoid, ajuste del BS (LR 0.001, EarlyStopping)",
                         save_file_name="comp_2x128_Sigm_BS_ajuste.pdf")
@@ -465,20 +366,8 @@ def ejercicio2_lr(x_train, y_train, x_test, y_test):
     '''Ejercicio 2 (ajuste del learning rate): los valores iniciales (0.05, 0.001, 0.00002)
        estaban muy separados. Con el BS elegido (1024) se prueban valores más cercanos
        alrededor de 0.001 (valor por defecto de Adam) para encontrar el óptimo.'''
-    configs = []
-    for lr in [0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01]:
-        configs.append({
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 1024,
-            "learning_rate": lr,
-            "epochs": 200,
-            "patience": 10,
-            "show_fig": False,
-            "label": "LR " + str(lr),
-            "fig_file_name": "2x128_Sigm_LR" + str(lr) + "_ES.pdf",
-        })
+    configs = [config(MLP_2X128_SIGMOID, f"LR {lr}", f"2x128_Sigm_LR{lr}_ES.pdf", learning_rate=lr)
+               for lr in [0.0002, 0.0005, 0.001, 0.002, 0.005, 0.01]]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                         title="2x128 Sigmoid, ajuste del LR (BS 1024, EarlyStopping)",
                         save_file_name="comp_2x128_Sigm_LR_ajuste.pdf")
@@ -489,21 +378,9 @@ def ejercicio2_es(x_train, y_train, x_test, y_test):
        distintas paciencias (5, 10, 20) vigilando val_accuracy, y paciencia 10
        vigilando val_loss, para justificar la configuración elegida.'''
     pruebas = [("val_accuracy", 5), ("val_accuracy", 10), ("val_accuracy", 20), ("val_loss", 10)]
-    configs = []
-    for monitor, paciencia in pruebas:
-        configs.append({
-            "layers": [("Flaten", ), ("Dense", 128), ("sigmoid", ), ("Dense", 128), ("sigmoid", )],
-            "scaling": [0, 1],
-            "kernel_initializer": "glorot_uniform",
-            "batch_size": 1024,
-            "learning_rate": 0.001,
-            "epochs": 200,
-            "patience": paciencia,
-            "monitor": monitor,
-            "show_fig": False,
-            "label": f"{monitor} P{paciencia}",
-            "fig_file_name": f"2x128_Sigm_ES_{monitor}_P{paciencia}.pdf",
-        })
+    configs = [config(MLP_2X128_SIGMOID, f"{monitor} P{paciencia}", f"2x128_Sigm_ES_{monitor}_P{paciencia}.pdf",
+                      patience=paciencia, monitor=monitor)
+               for monitor, paciencia in pruebas]
     train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                         title="2x128 Sigmoid, ajuste de EarlyStopping (BS 1024, LR 0.001)",
                         save_file_name="comp_2x128_Sigm_ES_ajuste.pdf")
@@ -525,33 +402,24 @@ def mlp(n_capas, activacion, bn=False, dropout=0.0):
     return capas
 
 
+# Inicializador de pesos y rango de escalado de la entrada recomendados para cada activación
+INICIALIZACION = {
+    "sigmoid": ("glorot_normal", [0, 1]),
+    "tanh":    ("glorot_normal", [-1, 1]),
+    "relu":    ("he_normal",     [-2, 2]),
+    "gelu":    ("he_normal",     [-2, 2]),
+    "selu":    ("lecun_normal",  [-2, 2]),
+}
+
+
 def ejercicio3(x_train, y_train, x_test, y_test):
     '''Ejercicio 3: funciones de activación (cada una con su inicializador y escalado
        recomendados en el enunciado) en MLPs de 2, 4 y 8 capas de 128 neuronas.
        BS 1024, LR 0.001 y EarlyStopping, según las conclusiones del ejercicio 2.'''
-    # activación: (inicializador de pesos, rango de escalado de la entrada)
-    activaciones = {
-        "sigmoid": ("glorot_normal", [0, 1]),
-        "tanh":    ("glorot_normal", [-1, 1]),
-        "relu":    ("he_normal",     [-2, 2]),
-        "gelu":    ("he_normal",     [-2, 2]),
-        "selu":    ("lecun_normal",  [-2, 2]),
-    }
     for n_capas in [2, 4, 8]:
-        configs = []
-        for act, (inicializador, escalado) in activaciones.items():
-            configs.append({
-                "layers": mlp(n_capas, act),
-                "scaling": escalado,
-                "kernel_initializer": inicializador,
-                "batch_size": 1024,
-                "learning_rate": 0.001,
-                "epochs": 200,
-                "patience": 10,
-                "show_fig": False,
-                "label": act,
-                "fig_file_name": f"{n_capas}x128_{act}.pdf",
-            })
+        configs = [config(mlp(n_capas, act), act, f"{n_capas}x128_{act}.pdf",
+                          kernel_initializer=inicializador, scaling=escalado)
+                   for act, (inicializador, escalado) in INICIALIZACION.items()]
         train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                             title=f"{n_capas} capas de 128, variando la activación",
                             save_file_name=f"comp_{n_capas}x128_activaciones.pdf")
@@ -561,28 +429,14 @@ def ejercicio4(x_train, y_train, x_test, y_test):
     '''Ejercicio 4: Batch Normalization en MLPs de 2 y 8 capas con sigmoid y ReLU,
        comparando cada modelo con y sin BN. No se usa SELU (BN rompe su autonormalización).
        Configuración del ejercicio 2: BS 1024, LR 0.001, EarlyStopping (val_loss, paciencia 10).'''
-    activaciones = {
-        "sigmoid": ("glorot_normal", [0, 1]),
-        "relu":    ("he_normal",     [-2, 2]),
-    }
     for n_capas in [2, 8]:
         configs = []
-        for act, (inicializador, escalado) in activaciones.items():
+        for act in ["sigmoid", "relu"]:
+            inicializador, escalado = INICIALIZACION[act]
             for bn in [False, True]:
-                sufijo = " + BN" if bn else ""
-                configs.append({
-                    "layers": mlp(n_capas, act, bn),
-                    "scaling": escalado,
-                    "kernel_initializer": inicializador,
-                    "batch_size": 1024,
-                    "learning_rate": 0.001,
-                    "epochs": 200,
-                    "patience": 10,
-                    "monitor": "val_loss",
-                    "show_fig": False,
-                    "label": act + sufijo,
-                    "fig_file_name": f"{n_capas}x128_{act}{'_BN' if bn else ''}.pdf",
-                })
+                configs.append(config(mlp(n_capas, act, bn), act + (" + BN" if bn else ""),
+                                      f"{n_capas}x128_{act}{'_BN' if bn else ''}.pdf", monitor="val_loss",
+                                      kernel_initializer=inicializador, scaling=escalado))
         train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                             title=f"{n_capas} capas de 128, con y sin Batch Normalization",
                             save_file_name=f"comp_{n_capas}x128_BN.pdf")
@@ -596,21 +450,9 @@ def ejercicio5(x_train, y_train, x_test, y_test):
         for bn in [False, True]:
             nombre_bn = " + BN" if bn else ""
             fichero_bn = "_BN" if bn else ""
-            configs = []
-            for tasa in [0.0, 0.2, 0.3, 0.5]:
-                configs.append({
-                    "layers": mlp(n_capas, "relu", bn, tasa),
-                    "scaling": [-2, 2],
-                    "kernel_initializer": "he_normal",
-                    "batch_size": 1024,
-                    "learning_rate": 0.001,
-                    "epochs": 200,
-                    "patience": 10,
-                    "monitor": "val_loss",
-                    "show_fig": False,
-                    "label": f"DO {tasa}",
-                    "fig_file_name": f"{n_capas}x128_relu{fichero_bn}_DO{tasa}.pdf",
-                })
+            configs = [config(mlp(n_capas, "relu", bn, tasa), f"DO {tasa}", f"{n_capas}x128_relu{fichero_bn}_DO{tasa}.pdf",
+                              monitor="val_loss", kernel_initializer="he_normal", scaling=[-2, 2])
+                       for tasa in [0.0, 0.2, 0.3, 0.5]]
             train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=3,
                                 title=f"ReLU {n_capas} capas{nombre_bn}, variando Dropout",
                                 save_file_name=f"comp_{n_capas}x128_relu{fichero_bn}_DO.pdf")
@@ -648,19 +490,8 @@ def ejercicio6(x_train, y_train, x_test, y_test):
        más y el sobreentrenamiento llega antes). Se comparan los valores por defecto (BS 32) con
        los elegidos en los MLP (BS 1024), manteniendo LR 0.001 para que solo cambie el BS.'''
     x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
-    configs = []
-    for bs in [32, 1024]:
-        configs.append({
-            "layers": CNN_BASICA,
-            "batch_size": bs,
-            "learning_rate": 0.001,
-            "epochs": 100,
-            "patience": 5,
-            "monitor": "val_loss",
-            "show_fig": False,
-            "label": "BS " + str(bs),
-            "fig_file_name": "CNN_basica_BS" + str(bs) + "_ES.pdf",
-        })
+    configs = [config_cnn(CNN_BASICA, f"BS {bs}", f"CNN_basica_BS{bs}_ES.pdf", batch_size=bs, epochs=100)
+               for bs in [32, 1024]]
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="CNN básica: BS por defecto (32) frente a BS de los MLP (1024)",
                         save_file_name="comp_CNN_basica_BS.pdf")
@@ -740,21 +571,10 @@ def cnn(bloques, activacion="relu", bn=False, dropout=0.0, cabeza="flatten", aug
     return capas
 
 
-def config_cnn(capas, label, fichero, kernel_initializer="glorot_uniform", scaling=[0, 1], patience=5):
-    '''Configuración común de entrenamiento para la tarea final (la elegida en el ejercicio 6).'''
-    return {
-        "layers": capas,
-        "scaling": scaling,
-        "kernel_initializer": kernel_initializer,
-        "batch_size": 1024,
-        "learning_rate": 0.001,
-        "epochs": 200,   # tope alto: quien decide cuándo parar es EarlyStopping
-        "patience": patience,
-        "monitor": "val_loss",
-        "show_fig": False,
-        "label": label,
-        "fig_file_name": fichero,
-    }
+def config_cnn(capas, label, fichero, patience=5, **otros):
+    '''Configuración de entrenamiento de las CNN, la elegida en el ejercicio 6:
+       BS 1024, LR 0.001 y EarlyStopping vigilando val_loss con paciencia 5.'''
+    return config(capas, label, fichero, patience=patience, monitor="val_loss", **otros)
 
 
 def tarea_final_arquitectura(x_train, y_train, x_test, y_test):
@@ -773,9 +593,8 @@ def tarea_final_arquitectura(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 1: arquitectura", save_file_name="comp_CNN_final_arquitectura.pdf",
                         csv_file_name=RESULTADOS_CNN)
-    # Resultados (test, media de 3): Básica 61.6 %, 32-64-128 67.4 %, 32-64x2-128x2 65.6 %, con GAP 66.5 %.
-    # El tercer bloque da +6 puntos. Duplicar convoluciones empeora: sobreentrena antes (para en ~22 épocas,
-    # el hueco train-val se abre en la época 8). GAP no mejora, tarda 2.4 veces más y varía mucho -> descartado.
+    # Resultados: Básica 61.6 %, 32-64-128 67.4 %, 32-64x2-128x2 65.6 % (sobreentrena antes), con GAP 66.9 %
+    # (más lenta y con mucha varianza -> descartado).
 
 
 def tarea_final_bn(x_train, y_train, x_test, y_test):
@@ -793,10 +612,8 @@ def tarea_final_bn(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 2: BatchNormalization", save_file_name="comp_CNN_final_BN.pdf",
                         csv_file_name=RESULTADOS_CNN)
-    # Resultado: ~23 % (!). En train llegaba al 65 %, pero val_accuracy se quedaba en 17-29 % y ES paraba en la
-    # época 7. Causa: BN evalúa con medias móviles de las estadísticas (momentum 0.99), y con BS 1024 sólo hay
-    # ~22 actualizaciones por época, así que al principio esas medias van muy por detrás de los pesos.
-    # -> Se repite con paciencia 10 para dar tiempo a que se estabilicen (tarea_final_bn_p10).
+    # Resultado: ~23 %. Con BS 1024 solo hay ~22 actualizaciones por época y las medias móviles de BN van
+    # por detrás de los pesos, así que la validación falla al principio -> se repite con paciencia 10.
 
 
 def tarea_final_bn_p10(x_train, y_train, x_test, y_test):
@@ -811,10 +628,8 @@ def tarea_final_bn_p10(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 2: BatchNormalization (paciencia 10)",
                         save_file_name="comp_CNN_final_BN_P10.pdf", csv_file_name=RESULTADOS_CNN)
-    # Resultados: 32-64-128 BN 62.9 % (sin BN 67.4 %), 32-64x2-128x2 BN 65.1 % (61.3-70.5 %, mucha varianza).
-    # Con BN la red llega al ~99 % en train mientras val se queda en ~68 %: BN acelera el ajuste, pero sin
-    # regularización eso sólo adelanta el sobreentrenamiento. BN no se adopta por ahora; se vuelve a probar
-    # junto con regularización (paso 4).
+    # Resultados: 32-64-128 BN 62.9 % (sin BN 67.4 %), 32-64x2-128x2 BN 65.1 %. Llega al ~99 % en train:
+    # sin regularización, BN solo adelanta el sobreentrenamiento. Se vuelve a probar en el paso 4.
 
 
 def tarea_final_regularizacion(x_train, y_train, x_test, y_test):
@@ -840,9 +655,8 @@ def tarea_final_regularizacion(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 3: regularización (32-64-128)",
                         save_file_name="comp_CNN_final_regularizacion.pdf", csv_file_name=RESULTADOS_CNN)
-    # Resultados: sin regul. 67.1 %, DO 0.2 72.2 %, DO 0.3 73.7 %, DA 71.9 %, DA + DO 0.2 76.3 % (76.1-76.6).
-    # Las dos técnicas se complementan: DA da imágenes nuevas y Dropout impide depender de neuronas concretas.
-    # Coste: DA + DO necesita ~118 épocas (frente a ~44) y tarda casi 3 veces más, pero sigue siendo poco (~90 s).
+    # Resultados: sin regul. 67.1 %, DO 0.2 72.2 %, DO 0.3 73.7 %, DA 71.9 %, DA + DO 0.2 76.3 %:
+    # las dos técnicas se complementan, a cambio de ~3 veces más épocas.
 
 
 def tarea_final_combinaciones(x_train, y_train, x_test, y_test):
@@ -865,10 +679,8 @@ def tarea_final_combinaciones(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 4: combinaciones con regularización",
                         save_file_name="comp_CNN_final_combinaciones.pdf", csv_file_name=RESULTADOS_CNN)
-    # Resultados: DA + DO 0.3 75.3 % (con DA, DO 0.3 regulariza de más; DO 0.2 daba 76.3 %),
-    # profunda DA + DO 0.2 77.4 % (76.7-77.8) -> mejor modelo: ahora la capacidad extra sí se aprovecha.
-    # Profunda + BN 67.6 % (62.5-72.6): la validación con BN sigue siendo ruidosa con BS 1024 (pocas
-    # actualizaciones por época) y ES para entre las épocas 29 y 56. BN se descarta con esta configuración.
+    # Resultados: DA + DO 0.3 75.3 % (regulariza de más), profunda DA + DO 0.2 77.4 % (mejor modelo),
+    # profunda + BN 67.6 % (validación ruidosa con BS 1024) -> BN se descarta.
 
 
 def tarea_final_activacion(x_train, y_train, x_test, y_test):
@@ -888,11 +700,8 @@ def tarea_final_activacion(x_train, y_train, x_test, y_test):
     train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
                         title="Tarea final, paso 5: activación (red profunda + DA + DO 0.2)",
                         save_file_name="comp_CNN_final_activacion.pdf", csv_file_name=RESULTADOS_CNN)
-
-
-    # Resultados: GELU 75.6 % (148 s), Swish 74.0 % (116 s), frente a ReLU 77.4 % (116 s, paso 4).
-    # Las dos paran antes (~78 épocas frente a ~103) con peor val_loss: en esta red pequeña y regularizada
-    # su suavidad no aporta, y GELU además es más lenta. Se mantiene ReLU.
+    # Resultados: GELU 75.6 %, Swish 74.0 %, frente a ReLU 77.4 % (paso 4). Paran antes y GELU es más lenta
+    # -> se mantiene ReLU.
 
 
 # Mejor configuración encontrada (pasos 1-5)
