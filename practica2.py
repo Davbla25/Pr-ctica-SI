@@ -10,6 +10,7 @@ import matplotlib.pyplot as plt
 from tensorflow import keras
 from keras.datasets import cifar10
 from keras.layers import Input, Flatten, Rescaling, Dense, Activation, Conv2D, MaxPooling2D, Dropout, BatchNormalization
+from keras.layers import GlobalAveragePooling2D, RandomFlip, RandomTranslation
 from keras.optimizers import Adam
 from keras.callbacks import EarlyStopping
 
@@ -176,9 +177,18 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
             elif layer[0] in activaciones:
                 model.add(Activation(layer[0]))
             elif layer[0] == "Conv2D":
-                model.add(Conv2D(layer[1], kernel_size=(3, 3)))
+                # Tercer elemento opcional: padding ("valid" por defecto, como en la plantilla; "same" conserva el tamaño)
+                padding = layer[2] if len(layer) > 2 else "valid"
+                model.add(Conv2D(layer[1], kernel_size=(3, 3), padding=padding, kernel_initializer=kernel_initializer))
             elif layer[0] == "MaxPooling2D":
                 model.add(MaxPooling2D(pool_size=layer[1]))
+            elif layer[0] == "GAP":
+                # Global Average Pooling: media de cada mapa de características (alternativa a Flatten)
+                model.add(GlobalAveragePooling2D())
+            elif layer[0] == "DA":
+                # Data augmentation: solo actúa al entrenar (en evaluate/predict estas capas no hacen nada)
+                model.add(RandomFlip("horizontal"))
+                model.add(RandomTranslation(layer[1], layer[1]))
             else:
                 print("Parámetro desconocido en configuraciones: "+str(layer[0]))
         # Cerrar siempre con la capa de salida softmax
@@ -234,7 +244,8 @@ def defntest_model(x_train, y_train, x_test, y_test, batch_size=128, verbose=Tru
     return (min_score, total_score/repetitions, max_score), (min_time, total_time/repetitions, max_time)
     
 
-def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1, title="Results", save_file_name=None):
+def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1, title="Results", save_file_name=None,
+                        csv_file_name=None):
     '''
     Entrena múltiples modelos, en función de la configuración que se le pasa, y muestra los resultados en una gráfica de barras.
     
@@ -269,6 +280,12 @@ def train_many_and_plot(x_train, y_train, x_test, y_test, configs, repetitions=1
         maxs_t.append(times[2])
         results.append((accs[1], times[1]))
         xlabels.append(cfg["label"])
+        if csv_file_name:
+            # Guardar cada resultado en un CSV para construir después la tabla resumen
+            fila = pd.DataFrame([{"experimento": title, "config": cfg["label"],
+                                  "acc_media": accs[1], "acc_min": accs[0], "acc_max": accs[2],
+                                  "tiempo_medio": times[1]}])
+            fila.to_csv(csv_file_name, mode="a", index=False, header=not os.path.exists(csv_file_name))
 
     errors = {
         'accuracy': [ np.array(avgs_acc) - np.array(mins_acc), np.array(maxs_acc) - np.array(avgs_acc) ],
@@ -599,6 +616,256 @@ def ejercicio5(x_train, y_train, x_test, y_test):
                                 save_file_name=f"comp_{n_capas}x128_relu{fichero_bn}_DO.pdf")
 
 
+def subconjunto(x, y, fraccion, semilla=0):
+    '''Devuelve una fracción aleatoria de los datos (siempre la misma, gracias a la semilla).
+       Al ser aleatoria, las 10 clases mantienen la proporción del conjunto completo.
+       Sirve para elegir parámetros más rápido; el modelo final se entrena con todas las imágenes.'''
+    rng = np.random.default_rng(semilla)
+    indices = rng.choice(len(x), int(len(x) * fraccion), replace=False)
+    return x[indices], y[indices]
+
+
+# CNN básica del enunciado: 2 bloques Conv2D 3x3 + ReLU + MaxPooling 2x2 (16 y 32 filtros) y Dense 128.
+# Flatten va después de las convoluciones para que estas reciban la imagen con su forma 32x32x3.
+CNN_BASICA = [("Conv2D", 16), ("relu", ), ("MaxPooling2D", (2, 2)),
+              ("Conv2D", 32), ("relu", ), ("MaxPooling2D", (2, 2)),
+              ("Flaten", ), ("Dense", 128), ("relu", )]
+
+
+def ejercicio6_epocas(x_train, y_train, x_test, y_test):
+    '''Ejercicio 6 (paso A): CNN básica con los valores por defecto del enunciado (BS 32, LR 0.001),
+       sin EarlyStopping y con 30 épocas, para ver cuándo empieza a sobreentrenar
+       y elegir con ese dato la paciencia de EarlyStopping. Se usa el 50 % de train.'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    defntest_model(x_sub, y_sub, x_test, y_test, layers=CNN_BASICA, batch_size=32,
+                   epochs=30, repetitions=3, show_fig=False, fig_file_name="CNN_basica_EP30.pdf")
+
+
+def ejercicio6(x_train, y_train, x_test, y_test):
+    '''Ejercicio 6 (paso B): CNN básica con EarlyStopping. En el paso A, val_loss tocaba fondo entre
+       las épocas 6 y 9 y luego subía sin parar (de 1.1 a 3.0), con pequeños vaivenes de 2-3 épocas
+       cerca del mínimo. Por eso se usa paciencia 5 (no 10 como en los MLP: aquí cada época cuenta mucho
+       más y el sobreentrenamiento llega antes). Se comparan los valores por defecto (BS 32) con
+       los elegidos en los MLP (BS 1024), manteniendo LR 0.001 para que solo cambie el BS.'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    configs = []
+    for bs in [32, 1024]:
+        configs.append({
+            "layers": CNN_BASICA,
+            "batch_size": bs,
+            "learning_rate": 0.001,
+            "epochs": 100,
+            "patience": 5,
+            "monitor": "val_loss",
+            "show_fig": False,
+            "label": "BS " + str(bs),
+            "fig_file_name": "CNN_basica_BS" + str(bs) + "_ES.pdf",
+        })
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="CNN básica: BS por defecto (32) frente a BS de los MLP (1024)",
+                        save_file_name="comp_CNN_basica_BS.pdf")
+
+
+#
+# TAREA FINAL: CNN OPTIMIZADA
+# Proceso incremental: en cada paso se prueba una técnica sobre el mejor modelo del paso anterior.
+# Para elegir se usa el 50 % de train; el modelo final se entrena con todas las imágenes.
+# Configuración de entrenamiento del ejercicio 6: BS 1024, LR 0.001, EarlyStopping (val_loss, paciencia 5).
+#
+
+RESULTADOS_CNN = "resultados_cnn.csv"   # todos los resultados de la tarea final, para la tabla resumen
+
+CLASES_CIFAR10 = ["avión", "coche", "pájaro", "gato", "ciervo", "perro", "rana", "caballo", "barco", "camión"]
+
+
+def matriz_confusion(modelo, x_test, y_test):
+    '''Matriz de confusión normalizada por filas: la fila i indica cómo se reparten las predicciones
+       de las imágenes cuya clase real es i (la diagonal es el acierto de cada clase).'''
+    reales = np.argmax(y_test, axis=1)
+    predichas = np.argmax(modelo.predict(x_test, verbose=0), axis=1)
+    matriz = np.zeros((10, 10))
+    np.add.at(matriz, (reales, predichas), 1)
+    return matriz / matriz.sum(axis=1, keepdims=True)
+
+
+def plot_matrices_confusion(matrices, titulos, save_file_name=None, show=True):
+    '''Dibuja varias matrices de confusión una al lado de otra para poder compararlas.'''
+    fig, axes = plt.subplots(1, len(matrices), figsize=(6.5 * len(matrices), 6))
+    for ax, matriz, titulo in zip(np.atleast_1d(axes), matrices, titulos):
+        ax.imshow(matriz, cmap="Blues", vmin=0, vmax=1)
+        for i in range(10):
+            for j in range(10):
+                ax.text(j, i, f"{matriz[i, j] * 100:.0f}", ha="center", va="center", fontsize=8,
+                        color="white" if matriz[i, j] > 0.5 else "black")
+        ax.set_xticks(range(10), CLASES_CIFAR10, rotation=45, ha="right")
+        ax.set_yticks(range(10), CLASES_CIFAR10)
+        ax.set_xlabel("Clase predicha")
+        ax.set_ylabel("Clase real")
+        ax.set_title(titulo)
+    fig.tight_layout()
+    if save_file_name:
+        plt.savefig(save_file_name)
+    if show:
+        plt.show(block=True)
+    plt.close()
+
+
+def cnn(bloques, activacion="relu", bn=False, dropout=0.0, cabeza="flatten", augmentation=0.0):
+    '''Lista de capas (formato de la plantilla) de una CNN.
+       * bloques: lista de bloques; cada bloque es la lista de filtros de sus Conv2D (3x3, padding "same"),
+         y termina con MaxPooling 2x2. Ej.: [[32], [64, 64], [128, 128]].
+         El primer bloque debe tener una sola Conv2D de 32 filtros como mucho (pooling obligatorio tras la primera).
+       * bn: BatchNormalization entre cada Conv2D y su activación.
+       * dropout: tasa de Dropout tras cada bloque y tras la capa Dense.
+       * cabeza: "flatten" (Flatten + Dense 128) o "gap" (GlobalAveragePooling + Dense 128).
+       * augmentation: si > 0, volteo horizontal y desplazamiento aleatorio de hasta esa fracción de la imagen.'''
+    assert len(bloques[0]) == 1 and bloques[0][0] <= 32 and max(max(b) for b in bloques) <= 128
+    capas = []
+    if augmentation > 0:
+        capas.append(("DA", augmentation))
+    for filtros_bloque in bloques:
+        for filtros in filtros_bloque:
+            capas.append(("Conv2D", filtros, "same"))
+            if bn:
+                capas.append(("BN", ))
+            capas.append((activacion, ))
+        capas.append(("MaxPooling2D", (2, 2)))
+        if dropout > 0:
+            capas.append(("DO", dropout))
+    capas.append(("GAP", ) if cabeza == "gap" else ("Flaten", ))
+    capas.append(("Dense", 128))
+    capas.append((activacion, ))
+    if dropout > 0:
+        capas.append(("DO", dropout))
+    return capas
+
+
+def config_cnn(capas, label, fichero, kernel_initializer="glorot_uniform", scaling=[0, 1], patience=5):
+    '''Configuración común de entrenamiento para la tarea final (la elegida en el ejercicio 6).'''
+    return {
+        "layers": capas,
+        "scaling": scaling,
+        "kernel_initializer": kernel_initializer,
+        "batch_size": 1024,
+        "learning_rate": 0.001,
+        "epochs": 200,   # tope alto: quien decide cuándo parar es EarlyStopping
+        "patience": patience,
+        "monitor": "val_loss",
+        "show_fig": False,
+        "label": label,
+        "fig_file_name": fichero,
+    }
+
+
+def tarea_final_arquitectura(x_train, y_train, x_test, y_test):
+    '''Paso 1: arquitectura. La CNN básica sólo tiene 2 convoluciones y su imagen final es de 6x6x32.
+       Se prueba (a) un tercer bloque, doblando los filtros al reducir la imagen (32-64-128, como en VGG),
+       con padding "same" para poder hacer 3 poolings (32->16->8->4); (b) dos Conv2D en los bloques 2 y 3
+       (más profundidad sin perder resolución; el bloque 1 sólo puede tener una por el pooling obligatorio);
+       y (c) lo mismo con GlobalAveragePooling en lugar de Flatten (muchos menos parámetros en la Dense).'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    configs = [
+        config_cnn(CNN_BASICA, "Básica", "CNN_final_basica.pdf"),
+        config_cnn(cnn([[32], [64], [128]]), "32-64-128", "CNN_final_3b.pdf"),
+        config_cnn(cnn([[32], [64, 64], [128, 128]]), "32-64x2-128x2", "CNN_final_3b_x2.pdf"),
+        config_cnn(cnn([[32], [64, 64], [128, 128]], cabeza="gap"), "32-64x2-128x2 GAP", "CNN_final_3b_x2_gap.pdf"),
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 1: arquitectura", save_file_name="comp_CNN_final_arquitectura.pdf",
+                        csv_file_name=RESULTADOS_CNN)
+    # Resultados (test, media de 3): Básica 61.6 %, 32-64-128 67.4 %, 32-64x2-128x2 65.6 %, con GAP 66.5 %.
+    # El tercer bloque da +6 puntos. Duplicar convoluciones empeora: sobreentrena antes (para en ~22 épocas,
+    # el hueco train-val se abre en la época 8). GAP no mejora, tarda 2.4 veces más y varía mucho -> descartado.
+
+
+def tarea_final_bn(x_train, y_train, x_test, y_test):
+    '''Paso 2: BatchNormalization (con inicializador he_normal, el recomendado para ReLU) en las dos
+       arquitecturas de 3 bloques. Hipótesis: la versión con dos Conv2D por bloque no rendía por ser
+       más difícil de entrenar y sobreentrenar antes; BN estabiliza el entrenamiento y regulariza un poco,
+       así que podría sacarle partido a la red más profunda (como en el ej. 4 con 8 capas).'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    configs = [
+        config_cnn(cnn([[32], [64], [128]], bn=True), "32-64-128 BN", "CNN_final_3b_BN.pdf",
+                   kernel_initializer="he_normal"),
+        config_cnn(cnn([[32], [64, 64], [128, 128]], bn=True), "32-64x2-128x2 BN", "CNN_final_3b_x2_BN.pdf",
+                   kernel_initializer="he_normal"),
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 2: BatchNormalization", save_file_name="comp_CNN_final_BN.pdf",
+                        csv_file_name=RESULTADOS_CNN)
+    # Resultado: ~23 % (!). En train llegaba al 65 %, pero val_accuracy se quedaba en 17-29 % y ES paraba en la
+    # época 7. Causa: BN evalúa con medias móviles de las estadísticas (momentum 0.99), y con BS 1024 sólo hay
+    # ~22 actualizaciones por época, así que al principio esas medias van muy por detrás de los pesos.
+    # -> Se repite con paciencia 10 para dar tiempo a que se estabilicen (tarea_final_bn_p10).
+
+
+def tarea_final_bn_p10(x_train, y_train, x_test, y_test):
+    '''Paso 2 (repetición): BN con paciencia 10 (la de los MLP), por el problema de las medias móviles de BN.'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    configs = [
+        config_cnn(cnn([[32], [64], [128]], bn=True), "32-64-128 BN P10", "CNN_final_3b_BN_P10.pdf",
+                   kernel_initializer="he_normal", patience=10),
+        config_cnn(cnn([[32], [64, 64], [128, 128]], bn=True), "32-64x2-128x2 BN P10", "CNN_final_3b_x2_BN_P10.pdf",
+                   kernel_initializer="he_normal", patience=10),
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 2: BatchNormalization (paciencia 10)",
+                        save_file_name="comp_CNN_final_BN_P10.pdf", csv_file_name=RESULTADOS_CNN)
+    # Resultados: 32-64-128 BN 62.9 % (sin BN 67.4 %), 32-64x2-128x2 BN 65.1 % (61.3-70.5 %, mucha varianza).
+    # Con BN la red llega al ~99 % en train mientras val se queda en ~68 %: BN acelera el ajuste, pero sin
+    # regularización eso sólo adelanta el sobreentrenamiento. BN no se adopta por ahora; se vuelve a probar
+    # junto con regularización (paso 4).
+
+
+def tarea_final_regularizacion(x_train, y_train, x_test, y_test):
+    '''Paso 3: regularización sobre el mejor modelo (32-64-128 sin BN). En todas las curvas anteriores
+       el límite es el sobreentrenamiento (train muy por encima de val). Se prueban:
+       * Dropout 0.2 y 0.3 tras cada bloque y tras la Dense (0.3 fue la mejor tasa en los MLP del ej. 5).
+       * Data augmentation (volteo horizontal y desplazamientos de hasta el 10 %): genera variaciones
+         realistas de las imágenes, así la red no puede memorizarlas. Un objeto volteado sigue siendo
+         la misma clase; no se usa volteo vertical (un barco boca abajo no es realista).
+       * Data augmentation + Dropout 0.2, por si se complementan (o si juntos regularizan demasiado).
+       Paciencia 10 a partir de aquí: con regularización val_loss mejora más despacio y con más ruido,
+       y con 5 se cortaría antes de tiempo (se incluye la base con P10 para comparar en igualdad).'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    base = [[32], [64], [128]]
+    configs = [
+        config_cnn(cnn(base), "Sin regul.", "CNN_final_3b_P10.pdf", patience=10),
+        config_cnn(cnn(base, dropout=0.2), "DO 0.2", "CNN_final_3b_DO0.2.pdf", patience=10),
+        config_cnn(cnn(base, dropout=0.3), "DO 0.3", "CNN_final_3b_DO0.3.pdf", patience=10),
+        config_cnn(cnn(base, augmentation=0.1), "DA", "CNN_final_3b_DA.pdf", patience=10),
+        config_cnn(cnn(base, dropout=0.2, augmentation=0.1), "DA + DO 0.2", "CNN_final_3b_DA_DO0.2.pdf",
+                   patience=10),
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 3: regularización (32-64-128)",
+                        save_file_name="comp_CNN_final_regularizacion.pdf", csv_file_name=RESULTADOS_CNN)
+    # Resultados: sin regul. 67.1 %, DO 0.2 72.2 %, DO 0.3 73.7 %, DA 71.9 %, DA + DO 0.2 76.3 % (76.1-76.6).
+    # Las dos técnicas se complementan: DA da imágenes nuevas y Dropout impide depender de neuronas concretas.
+    # Coste: DA + DO necesita ~118 épocas (frente a ~44) y tarda casi 3 veces más, pero sigue siendo poco (~90 s).
+
+
+def tarea_final_combinaciones(x_train, y_train, x_test, y_test):
+    '''Paso 4: con la regularización del paso 3 (DA + Dropout) se vuelven a probar las ideas que no
+       funcionaron solas porque sobreentrenaban:
+       * DA + DO 0.3: DO 0.3 era mejor que 0.2 por sí solo; se comprueba si con DA sobra o sigue sumando.
+       * Red profunda (dos Conv2D en los bloques 2 y 3): más capacidad, que ahora puede aprovecharse.
+       * Red profunda + BN (he_normal): BN aceleraba el ajuste; ahora que la red no puede memorizar,
+         puede ayudar a entrenar mejor la red profunda.'''
+    x_sub, y_sub = subconjunto(x_train, y_train, 0.5)
+    base, profunda = [[32], [64], [128]], [[32], [64, 64], [128, 128]]
+    configs = [
+        config_cnn(cnn(base, dropout=0.3, augmentation=0.1), "DA + DO 0.3", "CNN_final_3b_DA_DO0.3.pdf",
+                   patience=10),
+        config_cnn(cnn(profunda, dropout=0.2, augmentation=0.1), "Prof. DA + DO 0.2",
+                   "CNN_final_3b_x2_DA_DO0.2.pdf", patience=10),
+        config_cnn(cnn(profunda, bn=True, dropout=0.2, augmentation=0.1), "Prof. BN DA + DO 0.2",
+                   "CNN_final_3b_x2_BN_DA_DO0.2.pdf", kernel_initializer="he_normal", patience=10),
+    ]
+    train_many_and_plot(x_sub, y_sub, x_test, y_test, configs, repetitions=3,
+                        title="Tarea final, paso 4: combinaciones con regularización",
+                        save_file_name="comp_CNN_final_combinaciones.pdf", csv_file_name=RESULTADOS_CNN)
+
 
 if __name__ == "__main__":
 
@@ -614,5 +881,12 @@ if __name__ == "__main__":
     #ejercicio2_es(x_train, y_train, x_test, y_test)       # Ej. 2: ajuste de EarlyStopping
     #ejercicio3(x_train, y_train, x_test, y_test)          # Ej. 3: activaciones y profundidad
     #ejercicio4(x_train, y_train, x_test, y_test)          # Ej. 4: Batch Normalization
-    ejercicio5(x_train, y_train, x_test, y_test)           # Ej. 5: Dropout
+    #ejercicio5(x_train, y_train, x_test, y_test)          # Ej. 5: Dropout
+    #ejercicio6_epocas(x_train, y_train, x_test, y_test)   # Ej. 6: épocas de la CNN básica (sin ES)
+    #ejercicio6(x_train, y_train, x_test, y_test)          # Ej. 6: CNN básica con ES, BS 32 frente a 1024
+    #tarea_final_arquitectura(x_train, y_train, x_test, y_test)  # Tarea final, paso 1: arquitectura
+    #tarea_final_bn(x_train, y_train, x_test, y_test)           # Tarea final, paso 2: BatchNormalization
+    #tarea_final_bn_p10(x_train, y_train, x_test, y_test)       # Tarea final, paso 2: BN con paciencia 10
+    #tarea_final_regularizacion(x_train, y_train, x_test, y_test) # Tarea final, paso 3: Dropout y augmentation
+    tarea_final_combinaciones(x_train, y_train, x_test, y_test)   # Tarea final, paso 4: BN y red profunda con regul.
 

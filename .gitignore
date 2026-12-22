@@ -6,3 +6,6 @@ prac2_si/
 .DS_Store
 __pycache__/
 .claude/
+
+# Logs de entrenamiento
+logs/

@@ -8,14 +8,23 @@ Clasificación de CIFAR-10 con redes neuronales en Keras: primero MLPs (ejercici
 - Ve **paso a paso**, sin adelantar varios ejercicios de golpe.
 - Ayuda a interpretar los resultados (curvas, gráficas de barras, matrices de confusión) para que el estudiante saque sus propias conclusiones.
 
-## Regla de oro sobre el código
-- **NUNCA escribas ni modifiques código en ningún archivo sin autorización previa del estudiante.**
-- Antes de escribir nada, **enseña primero el código propuesto** en el chat, explícalo y **espera un "sí" explícito**.
-- La autorización vale solo para el cambio mostrado; no se extiende a cambios posteriores.
-- Se puede leer archivos y ejecutar comandos de consulta (por ejemplo, mirar paquetes instalados). Para ejecutar entrenamientos o instalar paquetes, pregunta antes.
+## Regla sobre el código (actualizada el 22/12)
+- Desde el 22/12, por prisa con la entrega, el estudiante da **permiso permanente para escribir código y lanzar entrenamientos** sin enseñarlo antes. Hay que ir **directo al grano**: sin preguntas didácticas, con explicaciones breves de qué se hizo y por qué.
+- Antes de escribir en el Doc, sigue haciendo falta su visto bueno.
+
+## Notas del profesor sobre la documentación y los experimentos (15/12)
+- Probar cosas, pero no demasiadas. Mostrar solo lo interesante y explicar por qué se descarta lo demás. Tiene que notarse que se ha trasteado con modelos y parámetros, y **cada elección debe estar justificada**.
+- Unas **media página por ajuste**; ir al grano y no describir las gráficas, solo los detalles interesantes.
+- Poner gráficas solo si hay algo que comentar (y curvas de evolución, igual). Si no, basta con comentarlo en texto.
+- Matrices de confusión solo cuando se comparen modelos.
+- Equilibrar EarlyStopping y tiempo de ejecución; como el PC es rápido, usar ES.
+- Para entrenar y elegir, basta con un **porcentaje de las imágenes de train** (las proporciones se mantienen). Con todas las imágenes se entrena solo el modelo final. → `subconjunto(x, y, 0.5)` en `practica2.py`.
 
 ## Entorno
-- Se entrena en el **Mac del estudiante** (venv `prac2_si/`, Python 3.13; al principio estaba vacío).
+- MLP (ej. 1–5): se entrenó en el **Mac del estudiante** (venv `prac2_si/`, Python 3.13).
+- CNN (ej. 6 y tarea final): en la **torre con Windows**, dentro de WSL2 Ubuntu 26.04 (`~/Pr-ctica-SI`, venv `prac2_si`, Python 3.14, TF 2.22.1 `[and-cuda]`, **RTX 3060 12 GB**, detectada).
+  - En Ubuntu 26.04, `/tmp` está en RAM (3,9 GB). Para instalar con pip: `TMPDIR=~/pip-tmp prac2_si/bin/pip install --no-cache-dir ...`.
+  - Para entrenar sin que se bloquee al mostrar las gráficas (el estudiante trabaja en remoto): `MPLBACKEND=Agg prac2_si/bin/python practica2.py > logs/xxx.log 2>&1`.
 - La entrega se evalúa en **Linux (PCs del laboratorio) o Google Colab**. El código no debe depender de nada exclusivo de macOS.
 - Librerías base: tensorflow/keras, numpy, pandas y matplotlib. Cualquier otra hay que consultarla con el profesor.
 
